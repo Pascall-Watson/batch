@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Batch.wxs
+  Per-machine x64 WiX v4 MSI for Pascall-Watson Batch (Revit Batch Processor).
+
+  Install layout (per-machine, x64):
+    C:\Program Files\Pascall-Watson\Batch\
+      manifest.json
+      Batch.App.Gui.exe
+      Batch.App.Cli.exe
+      Scripts27\
+      <supporting DLLs>
+
+    C:\ProgramData\Pascall-Watson\Batch\Logs\
+      (created and preserved on uninstall; config.json is IT-owned and never touched)
+
+    C:\ProgramData\Autodesk\Revit\Addins\<2024|2025|2026>\
+      BatchRvtAddin<year>.addin
+      BatchRvt\
+
+    C:\Program Files\Autodesk\Revit\Addins\2027\
+      BatchRvtAddin2027.addin
+      BatchRvt\
+
+    HKLM\SOFTWARE\Pascall-Watson\Batch (64-bit)
+      InstallPath = C:\Program Files\Pascall-Watson\Batch
+      Version     = $(var.InstallerVersion)
+      BuildId     = $(var.BuildId)
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package Name="Pascall-Watson Batch"
+           Manufacturer="Pascall-Watson"
+           Version="$(var.InstallerVersion)"
+           UpgradeCode="{A7C3E942-5D18-4F6B-8A2E-91B4C6D8E305}"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <MajorUpgrade Schedule="afterInstallValidate"
+                  AllowDowngrades="no"
+                  AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Pascall-Watson Batch is already installed." />
+
+    <MediaTemplate CabinetTemplate="BatchPayload{0}.cab" EmbedCab="yes" />
+
+    <Icon Id="BatchAppIcon" SourceFile="$(var.RepoRoot)\src\apps\Batch.App.Gui\Images\batch.ico" />
+    <Property Id="ARPPRODUCTICON" Value="BatchAppIcon" />
+
+    <!-- ================================================================
+         1. Program Files (x64): Application Payload + Revit 2027 Add-In
+         ================================================================ -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="PW_ProgramFiles" Name="Pascall-Watson">
+        <Directory Id="INSTALLFOLDER" Name="Batch">
+
+          <Component Id="BatchManifestJson" Guid="{5C81D3A4-9E27-4B60-A1F3-74E2B6C8D910}">
+            <File Id="BatchManifestFile"
+                  Source="$(var.ManifestJsonPath)"
+                  Name="manifest.json"
+                  KeyPath="yes" />
+          </Component>
+
+          <Component Id="BatchRegistryKeys" Guid="{2F94E6B1-3A75-4C82-9D14-6B38E5F0A721}" Bitness="always64">
+            <RegistryKey Root="HKLM" Key="SOFTWARE\Pascall-Watson\Batch">
+              <RegistryValue Name="InstallPath"
+                             Type="string"
+                             Value="[ProgramFiles64Folder]Pascall-Watson\Batch"
+                             KeyPath="yes" />
+              <RegistryValue Name="Version"
+                             Type="string"
+                             Value="$(var.InstallerVersion)" />
+              <RegistryValue Name="BuildId"
+                             Type="string"
+                             Value="$(var.BuildId)" />
+            </RegistryKey>
+          </Component>
+
+        </Directory>
+      </Directory>
+
+      <!-- Revit 2027 all-users add-in location (Autodesk moved from ProgramData to Program Files) -->
+      <Directory Id="Autodesk_ProgramFiles" Name="Autodesk">
+        <Directory Id="Revit_ProgramFiles" Name="Revit">
+          <Directory Id="RevitAddins_ProgramFiles" Name="Addins">
+            <Directory Id="AddIn2027Dir" Name="2027">
+              <Component Id="BatchRvtAddin2027Manifest" Guid="{8D2F1C64-4E93-4A71-B5C8-3E72A9D4F102}">
+                <File Id="BatchRvtAddin2027AddinFile"
+                      Source="$(var.RepoRoot)\src\addins\Batch.AddIn.2027\BatchRvtAddin2027.addin"
+                      Name="BatchRvtAddin2027.addin"
+                      KeyPath="yes" />
+              </Component>
+              <Directory Id="AddIn2027PayloadDir" Name="BatchRvt" />
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- ================================================================
+         2. ProgramData: Installer Logs Dir + Revit 2024-2026 Add-Ins
+         ================================================================ -->
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="PW_ProgramData" Name="Pascall-Watson">
+        <Directory Id="Batch_ProgramData" Name="Batch">
+          <Directory Id="Batch_ProgramData_Logs" Name="Logs">
+            <!-- Permanent=yes preserves Logs\ and IT-owned config.json on upgrade & uninstall. -->
+            <Component Id="BatchProgramDataLogsDir" Guid="{4A7B9E12-6C38-4D55-8F20-1C94E7A2B633}" Permanent="yes">
+              <CreateFolder />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <Directory Id="Autodesk_ProgramData" Name="Autodesk">
+        <Directory Id="Revit_ProgramData" Name="Revit">
+          <Directory Id="RevitAddins_ProgramData" Name="Addins">
+            <Directory Id="AddIn2024Dir" Name="2024">
+              <Component Id="BatchRvtAddin2024Manifest" Guid="{1E5A8B39-7D42-4F61-9C08-2A63E1B8D404}">
+                <File Id="BatchRvtAddin2024AddinFile"
+                      Source="$(var.RepoRoot)\src\addins\Batch.AddIn.2024\BatchRvtAddin2024.addin"
+                      Name="BatchRvtAddin2024.addin"
+                      KeyPath="yes" />
+              </Component>
+              <Directory Id="AddIn2024PayloadDir" Name="BatchRvt" />
+            </Directory>
+
+            <Directory Id="AddIn2025Dir" Name="2025">
+              <Component Id="BatchRvtAddin2025Manifest" Guid="{3B7C9D41-8E53-4A72-A119-4C84F2D9E505}">
+                <File Id="BatchRvtAddin2025AddinFile"
+                      Source="$(var.RepoRoot)\src\addins\Batch.AddIn.2025\BatchRvtAddin2025.addin"
+                      Name="BatchRvtAddin2025.addin"
+                      KeyPath="yes" />
+              </Component>
+              <Directory Id="AddIn2025PayloadDir" Name="BatchRvt" />
+            </Directory>
+
+            <Directory Id="AddIn2026Dir" Name="2026">
+              <Component Id="BatchRvtAddin2026Manifest" Guid="{7C9E1F52-9F64-4B83-B22A-6E95A3EAF606}">
+                <File Id="BatchRvtAddin2026AddinFile"
+                      Source="$(var.RepoRoot)\src\addins\Batch.AddIn.2026\BatchRvtAddin2026.addin"
+                      Name="BatchRvtAddin2026.addin"
+                      KeyPath="yes" />
+              </Component>
+              <Directory Id="AddIn2026PayloadDir" Name="BatchRvt" />
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- ================================================================
+         3. All-Users Start Menu Shortcut
+         ================================================================ -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="BatchStartMenuDir" Name="Pascall-Watson">
+        <Component Id="BatchStartMenuShortcut" Guid="{9F3D2A87-5B14-4E69-8C31-7A52D9E4B807}" Bitness="always64">
+          <Shortcut Id="BatchGuiStartMenuShortcut"
+                    Name="Revit Batch Processor (GUI)"
+                    Description="Pascall-Watson Revit Batch Processor"
+                    Target="[INSTALLFOLDER]Batch.App.Gui.exe"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Icon="BatchAppIcon" />
+          <RemoveFolder Id="RemoveBatchStartMenuDir" On="uninstall" />
+          <RegistryValue Root="HKCU"
+                         Key="Software\Pascall-Watson\Batch"
+                         Name="StartMenuShortcut"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="Pascall-Watson Batch" Level="1">
+      <ComponentGroupRef Id="BatchAppPayloadFiles" />
+      <ComponentRef Id="BatchManifestJson" />
+      <ComponentRef Id="BatchRegistryKeys" />
+      <ComponentRef Id="BatchProgramDataLogsDir" />
+      <ComponentRef Id="BatchStartMenuShortcut" />
+      <ComponentRef Id="BatchRvtAddin2024Manifest" />
+      <ComponentGroupRef Id="AddIn2024PayloadFiles" />
+      <ComponentRef Id="BatchRvtAddin2025Manifest" />
+      <ComponentGroupRef Id="AddIn2025PayloadFiles" />
+      <ComponentRef Id="BatchRvtAddin2026Manifest" />
+      <ComponentGroupRef Id="AddIn2026PayloadFiles" />
+      <ComponentRef Id="BatchRvtAddin2027Manifest" />
+      <ComponentGroupRef Id="AddIn2027PayloadFiles" />
+    </Feature>
+
+  </Package>
+</Wix>

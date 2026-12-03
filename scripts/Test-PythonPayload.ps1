@@ -12,6 +12,88 @@ function Get-PayloadHash([string]$Path) {
     finally { $sha256.Dispose(); $stream.Dispose() }
 }
 
+function Test-PythonScriptParity([string]$RepoRoot) {
+    $scripts27Root = Join-Path $RepoRoot 'src/shared/Batch.Shared.Util/Scripts27'
+    $scripts34Root = Join-Path $RepoRoot 'src/shared/Batch.Shared.Util/Scripts34'
+
+    $scripts34Files = @(Get-ChildItem -LiteralPath $scripts34Root -Filter *.py -Recurse)
+    foreach ($script34 in $scripts34Files) {
+        $relative = $script34.FullName.Substring($scripts34Root.Length + 1)
+        $counterpart27 = Join-Path $scripts27Root $relative
+        if (-not (Test-Path -LiteralPath $counterpart27 -PathType Leaf)) {
+            throw "Scripts34/Scripts27 parity failure: '$relative' exists in Scripts34 but is missing from Scripts27."
+        }
+    }
+
+    # Verify standardized Pascall-Watson Batch runtime path parity when the real host modules are present.
+    $pathUtil27 = Join-Path $scripts27Root 'path_util.py'
+    $pathUtil34 = Join-Path $scripts34Root 'path_util.py'
+    if ((Test-Path -LiteralPath $pathUtil27 -PathType Leaf) -or (Test-Path -LiteralPath $pathUtil34 -PathType Leaf)) {
+        foreach ($pair in @(@('Scripts27', $pathUtil27), @('Scripts34', $pathUtil34))) {
+            $label = $pair[0]; $file = $pair[1]
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$label missing path_util.py" }
+            $content = Get-Content -LiteralPath $file -Raw
+            foreach ($required in @(
+                'def GetBatchLocalFolderPath\(',
+                'def GetBatchLogsFolderPath\(',
+                'def GetBatchCacheFolderPath\(',
+                'def GetBatchIpcFolderPath\(',
+                'def GetTemporaryProjectFilePath\(',
+                '"Pascall-Watson"',
+                '"PW_BATCH_LOG_DIR"',
+                '"Logs"',
+                '"Cache"',
+                '"IPC"'
+            )) {
+                if ($content -notmatch $required) {
+                    throw "$label/path_util.py missing required parity contract: $required"
+                }
+            }
+        }
+    }
+
+    $loggingUtil27 = Join-Path $scripts27Root 'logging_util.py'
+    $loggingUtil34 = Join-Path $scripts34Root 'logging_util.py'
+    if ((Test-Path -LiteralPath $loggingUtil27 -PathType Leaf) -or (Test-Path -LiteralPath $loggingUtil34 -PathType Leaf)) {
+        foreach ($pair in @(@('Scripts27', $loggingUtil27), @('Scripts34', $loggingUtil34))) {
+            $label = $pair[0]; $file = $pair[1]
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$label missing logging_util.py" }
+            $content = Get-Content -LiteralPath $file -Raw
+            foreach ($required in @('def GetDefaultLogFolderPath\(', 'LogFile\.GetDefaultLogFolderPath\(', 'def InitializeLogging\(')) {
+                if ($content -notmatch $required) {
+                    throw "$label/logging_util.py missing required parity contract: $required"
+                }
+            }
+        }
+    }
+
+    $revitFileUtil27 = Join-Path $scripts27Root 'revit_file_util.py'
+    $revitFileUtil34 = Join-Path $scripts34Root 'revit_file_util.py'
+    if ((Test-Path -LiteralPath $revitFileUtil27 -PathType Leaf) -or (Test-Path -LiteralPath $revitFileUtil34 -PathType Leaf)) {
+        foreach ($pair in @(@('Scripts27', $revitFileUtil27), @('Scripts34', $revitFileUtil34))) {
+            $label = $pair[0]; $file = $pair[1]
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$label missing revit_file_util.py" }
+            $content = Get-Content -LiteralPath $file -Raw
+            if ($content -notmatch 'path_util\.GetTemporaryProjectFilePath\(') {
+                throw "$label/revit_file_util.py must resolve TemporaryProject via path_util.GetTemporaryProjectFilePath."
+            }
+            if ($content -match 'SpecialFolder\.ApplicationData[\s\S]*?TemporaryProject') {
+                throw "$label/revit_file_util.py still references legacy ApplicationData TemporaryProject path."
+            }
+        }
+    }
+
+    $batchRvtConfig27 = Join-Path $scripts27Root 'batch_rvt_config.py'
+    if (Test-Path -LiteralPath $batchRvtConfig27 -PathType Leaf) {
+        $content = Get-Content -LiteralPath $batchRvtConfig27 -Raw
+        if ($content -notmatch 'logging_util\.GetDefaultLogFolderPath\(\)') {
+            throw 'Scripts27/batch_rvt_config.py must use logging_util.GetDefaultLogFolderPath() for default logs.'
+        }
+    }
+}
+
+Test-PythonScriptParity -RepoRoot $RepositoryRoot
+
 # Read assembly identities without loading any add-in or Revit code.
 foreach ($year in @('App', 2024, 2025, 2026, 2027)) {
     $framework = if ($year -eq 'App' -or $year -eq 2024) { 'net48' } elseif ($year -eq 2027) { 'net10.0-windows' } else { 'net8.0-windows' }

@@ -29,6 +29,10 @@ namespace Batch.Shared.Util;
 
 public class LogFile
 {
+    public const string DefaultLogNamePrefix = "BatchRvt";
+    public const int DefaultRetentionMaxAgeDays = 30;
+    public const int DefaultRetentionMaxFileCount = 100;
+
     private const string DateFormat = "dd/MM/yyyy";
     private const string TimeFormat = "HH:mm:ss";
     private static readonly string SessionId = Guid.NewGuid().ToString();
@@ -40,9 +44,11 @@ public class LogFile
 
     private StreamWriter appendTextStreamWriter_;
 
-    public LogFile(string logName, string logFolderPath, bool includeUsernamePrefix = true)
+    public LogFile(string logName, string logFolderPath = null, bool includeUsernamePrefix = true)
     {
-        logFolderPath_ = logFolderPath;
+        logFolderPath_ = string.IsNullOrWhiteSpace(logFolderPath)
+            ? GetDefaultLogFolderPath()
+            : logFolderPath;
         logName_ = logName;
 
         var logFilenamePrefix = includeUsernamePrefix ? Environment.UserName : string.Empty;
@@ -54,6 +60,77 @@ public class LogFile
             logFolderPath_,
             logFileName_
         );
+
+        PruneOldLogs(logFolderPath_, excludeFilePath: logFilePath_);
+    }
+
+    public static string GetDefaultLogFolderPath()
+    {
+        return PathUtil.GetBatchLogsFolderPath();
+    }
+
+    public static int PruneOldLogs(
+        string logFolderPath = null,
+        int maxAgeDays = DefaultRetentionMaxAgeDays,
+        int maxFileCount = DefaultRetentionMaxFileCount,
+        DateTime? utcNow = null,
+        string excludeFilePath = null)
+    {
+        var resolvedFolderPath = string.IsNullOrWhiteSpace(logFolderPath)
+            ? GetDefaultLogFolderPath()
+            : logFolderPath;
+
+        if (string.IsNullOrWhiteSpace(resolvedFolderPath) || !Directory.Exists(resolvedFolderPath))
+            return 0;
+
+        var cutoffUtc = (utcNow ?? DateTime.UtcNow).AddDays(-Math.Max(0, maxAgeDays));
+        var normalizedExcludePath = string.IsNullOrWhiteSpace(excludeFilePath)
+            ? null
+            : Path.GetFullPath(excludeFilePath);
+
+        var deletedCount = 0;
+
+        foreach (var pattern in new[] { DefaultLogNamePrefix + "_*.log", DefaultLogNamePrefix + "_*.txt" })
+        {
+            List<FileInfo> files;
+            try
+            {
+                files = new DirectoryInfo(resolvedFolderPath)
+                    .EnumerateFiles(pattern, SearchOption.TopDirectoryOnly)
+                    .Where(file =>
+                        normalizedExcludePath == null ||
+                        !string.Equals(file.FullName, normalizedExcludePath, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(file => file.LastWriteTimeUtc)
+                    .ThenByDescending(file => file.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+
+            for (var index = 0; index < files.Count; index++)
+            {
+                var file = files[index];
+                var exceedsCount = maxFileCount >= 0 && index >= maxFileCount;
+                var exceedsAge = file.LastWriteTimeUtc < cutoffUtc;
+
+                if (!exceedsCount && !exceedsAge)
+                    continue;
+
+                try
+                {
+                    file.Delete();
+                    deletedCount++;
+                }
+                catch (Exception)
+                {
+                    // Never fail startup/logging if a log file is locked or inaccessible.
+                }
+            }
+        }
+
+        return deletedCount;
     }
 
     private void Open()
@@ -62,6 +139,9 @@ public class LogFile
 
         try
         {
+            if (!string.IsNullOrWhiteSpace(logFolderPath_))
+                Directory.CreateDirectory(logFolderPath_);
+
             appendTextStreamWriter_ = new FileInfo(logFilePath_).AppendText();
         }
         catch (Exception)

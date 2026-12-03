@@ -19,7 +19,9 @@
 //
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Newtonsoft.Json.Linq;
 
 namespace Batch.Shared.Util;
@@ -28,8 +30,11 @@ public class BatchRvtSettings : IPersistent
 {
     public const string SETTINGS_FILE_EXTENSION = ".json";
     public const string SETTINGS_FILE_FILTER = "BatchRvt Settings files (*.json)|*.json";
-    private const string BATCHRVTGUI_SETTINGS_FILENAME = "BatchRvtGui.Settings" + SETTINGS_FILE_EXTENSION;
+    public const string SETTINGS_SCHEMA_VERSION = PathUtil.SchemaVersion;
+    private const string LEGACY_BATCHRVTGUI_SETTINGS_FILENAME = "BatchRvtGui.Settings" + SETTINGS_FILE_EXTENSION;
     public const string BATCHRVT_SETTINGS_FILENAME = "BatchRvt.Settings" + SETTINGS_FILE_EXTENSION;
+
+    private JObject _loadedJObject;
     public readonly BooleanSetting AuditOnOpening = new("auditOnOpening");
 
     public readonly EnumSetting<RevitVersion.SupportedRevitVersion> BatchRevitTaskRevitVersion =
@@ -128,11 +133,13 @@ public class BatchRvtSettings : IPersistent
 
     public void Load(JObject jobject)
     {
+        _loadedJObject = jobject != null ? (JObject)jobject.DeepClone() : null;
         persistentSettings.Load(jobject);
     }
 
     public void Store(JObject jobject)
     {
+        jobject["schemaVersion"] = SETTINGS_SCHEMA_VERSION;
         persistentSettings.Store(jobject);
     }
 
@@ -141,13 +148,18 @@ public class BatchRvtSettings : IPersistent
     {
         LastLoadException = null;
 
-        filePath = string.IsNullOrWhiteSpace(filePath) ? GetDefaultSettingsFilePath() : filePath;
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            filePath = GetDefaultSettingsFilePath();
+            EnsureDefaultSettingsMigrated();
+        }
 
         if (!File.Exists(filePath)) return false;
         try
         {
-            var text = File.ReadAllText(filePath);
+            var text = File.ReadAllText(filePath, Encoding.UTF8);
             var jobject = JsonUtil.DeserializeFromJson(text);
+            if (jobject == null) return false;
             Load(jobject);
             return true;
         }
@@ -165,15 +177,15 @@ public class BatchRvtSettings : IPersistent
 
         filePath = string.IsNullOrWhiteSpace(filePath) ? GetDefaultSettingsFilePath() : filePath;
 
-        var jobject = new JObject();
-
         try
         {
+            var jobject = PathUtil.TryReadJsonObjectFile(filePath)
+                          ?? (_loadedJObject != null ? (JObject)_loadedJObject.DeepClone() : new JObject());
+
             Store(jobject);
             var settingsText = JsonUtil.SerializeToJson(jobject, true);
-            var fileInfo = new FileInfo(filePath);
-            fileInfo.Directory?.Create();
-            File.WriteAllText(fileInfo.FullName, settingsText);
+            PathUtil.WriteAllTextAtomicUtf8NoBom(filePath, settingsText);
+            _loadedJObject = (JObject)jobject.DeepClone();
 
             success = true;
         }
@@ -235,10 +247,61 @@ public class BatchRvtSettings : IPersistent
 
     public static string GetDefaultSettingsFilePath()
     {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "BatchRvt",
-            BATCHRVTGUI_SETTINGS_FILENAME
-        );
+        return PathUtil.GetBatchSettingsFilePath();
+    }
+
+    public static bool EnsureDefaultSettingsMigrated()
+    {
+        var targetSettingsPath = GetDefaultSettingsFilePath();
+        var legacyCandidates = new[]
+        {
+            Path.Combine(PathUtil.GetRoamingAppDataFolderPath(), "BatchRvt", LEGACY_BATCHRVTGUI_SETTINGS_FILENAME),
+            Path.Combine(PathUtil.GetLocalAppDataFolderPath(), "BatchRvt", LEGACY_BATCHRVTGUI_SETTINGS_FILENAME)
+        };
+
+        return MigrateLegacySettingsIfNeeded(targetSettingsPath, legacyCandidates);
+    }
+
+    public static bool MigrateLegacySettingsIfNeeded(
+        string targetSettingsFilePath,
+        IEnumerable<string> legacyCandidatePaths)
+    {
+        if (string.IsNullOrWhiteSpace(targetSettingsFilePath) || File.Exists(targetSettingsFilePath))
+            return false;
+
+        if (legacyCandidatePaths == null)
+            return false;
+
+        foreach (var candidatePath in legacyCandidatePaths)
+        {
+            if (string.IsNullOrWhiteSpace(candidatePath) || !File.Exists(candidatePath))
+                continue;
+
+            var legacyObject = PathUtil.TryReadJsonObjectFile(candidatePath);
+            if (legacyObject == null)
+                continue;
+
+            var migrated = new JObject { ["schemaVersion"] = SETTINGS_SCHEMA_VERSION };
+            foreach (var property in legacyObject.Properties())
+            {
+                if (string.Equals(property.Name, "schemaVersion", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                migrated[property.Name] = property.Value.DeepClone();
+            }
+
+            try
+            {
+                var serialized = JsonUtil.SerializeToJson(migrated, true);
+                PathUtil.WriteAllTextAtomicUtf8NoBom(targetSettingsFilePath, serialized);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 }

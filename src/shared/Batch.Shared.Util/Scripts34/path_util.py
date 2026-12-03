@@ -29,6 +29,32 @@ def GetLocalAppDataFolderPath():
     return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
 
 
+def GetBatchLocalFolderPath():
+    return Path.Combine(GetLocalAppDataFolderPath(), "Pascall-Watson", "Batch")
+
+
+def GetBatchLogsFolderPath():
+    envLogDir = Environment.GetEnvironmentVariable("PW_BATCH_LOG_DIR")
+    if not str.IsNullOrWhiteSpace(envLogDir):
+        return Environment.ExpandEnvironmentVariables(envLogDir.Trim())
+    return Path.Combine(GetBatchLocalFolderPath(), "Logs")
+
+
+def GetBatchCacheFolderPath():
+    return Path.Combine(GetBatchLocalFolderPath(), "Cache")
+
+
+def GetBatchIpcFolderPath():
+    return Path.Combine(GetBatchLocalFolderPath(), "IPC")
+
+
+def GetTemporaryProjectFilePath(revitVersionNumber):
+    return Path.Combine(
+        GetBatchCacheFolderPath(),
+        "TemporaryProject." + revitVersionNumber + ".rvt",
+    )
+
+
 def GetFileExtension(filePath):
     return Path.GetExtension(filePath)
 

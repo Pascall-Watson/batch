@@ -14,7 +14,13 @@ from batch_rvt_util import LogFile
 LOG_FILE = [None]  # List so it can be captured by reference in closures.
 
 
-def InitializeLogging(logName, logFolderPath):
+def GetDefaultLogFolderPath():
+    return LogFile.GetDefaultLogFolderPath()
+
+
+def InitializeLogging(logName, logFolderPath=None):
+    if str.IsNullOrWhiteSpace(logFolderPath):
+        logFolderPath = GetDefaultLogFolderPath()
     LOG_FILE[0] = LogFile(logName, logFolderPath, False)
     return
 
