@@ -37,7 +37,7 @@
            InstallerVersion="500"
            Compressed="yes">
 
-    <MajorUpgrade Schedule="afterInstallValidate"
+    <MajorUpgrade Schedule="afterInstallInitialize"
                   AllowDowngrades="no"
                   AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Pascall-Watson Batch is already installed." />

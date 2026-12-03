@@ -34,13 +34,16 @@ function Test-PythonScriptParity([string]$RepoRoot) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$label missing path_util.py" }
             $content = Get-Content -LiteralPath $file -Raw
             foreach ($required in @(
+                'def GetMachineConfigFilePath\(',
                 'def GetBatchLocalFolderPath\(',
                 'def GetBatchLogsFolderPath\(',
                 'def GetBatchCacheFolderPath\(',
                 'def GetBatchIpcFolderPath\(',
                 'def GetTemporaryProjectFilePath\(',
                 '"Pascall-Watson"',
+                '"PW_BATCH_CONFIG"',
                 '"PW_BATCH_LOG_DIR"',
+                '"logDir"',
                 '"Logs"',
                 '"Cache"',
                 '"IPC"'

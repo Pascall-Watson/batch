@@ -552,6 +552,49 @@ namespace Batch.Shared.Util.Tests
         }
 
         [Fact]
+        public void BatchRvtSettings_SaveToDifferentExistingFileShouldPreserveImportedAndDestinationUnknownKeys()
+        {
+            var tempDirectoryPath = CreateTempDirectory();
+
+            try
+            {
+                var importedPath = Path.Combine(tempDirectoryPath, "imported.json");
+                var destinationPath = Path.Combine(tempDirectoryPath, "settings.json");
+
+                File.WriteAllText(
+                    importedPath,
+                    new JObject
+                    {
+                        ["singleRevitTaskRevitVersion"] = "Revit2026",
+                        ["importedUnknownKey"] = "from-import"
+                    }.ToString());
+
+                File.WriteAllText(
+                    destinationPath,
+                    new JObject
+                    {
+                        ["singleRevitTaskRevitVersion"] = "Revit2024",
+                        ["destinationUnknownKey"] = "from-destination"
+                    }.ToString());
+
+                var settings = new BatchRvtSettings();
+                Assert.True(settings.LoadFromFile(importedPath));
+                settings.SingleRevitTaskRevitVersion.SetValue(RevitVersion.SupportedRevitVersion.Revit2027);
+                Assert.True(settings.SaveToFile(destinationPath));
+
+                var saved = JObject.Parse(File.ReadAllText(destinationPath, Encoding.UTF8));
+                Assert.Equal("1.0", saved["schemaVersion"]?.Value<string>());
+                Assert.Equal("Revit2027", saved["singleRevitTaskRevitVersion"]?.Value<string>());
+                Assert.Equal("from-import", saved["importedUnknownKey"]?.Value<string>());
+                Assert.Equal("from-destination", saved["destinationUnknownKey"]?.Value<string>());
+            }
+            finally
+            {
+                Directory.Delete(tempDirectoryPath, true);
+            }
+        }
+
+        [Fact]
         public void LegacyAddinCleanup_ShouldRemoveConflictingPerUserAddinsOnlyForPerMachineInstalls()
         {
             var tempDirectoryPath = CreateTempDirectory();

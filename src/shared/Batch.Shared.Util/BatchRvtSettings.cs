@@ -179,8 +179,12 @@ public class BatchRvtSettings : IPersistent
 
         try
         {
-            var jobject = PathUtil.TryReadJsonObjectFile(filePath)
-                          ?? (_loadedJObject != null ? (JObject)_loadedJObject.DeepClone() : new JObject());
+            var jobject = PathUtil.TryReadJsonObjectFile(filePath) ?? new JObject();
+            if (_loadedJObject != null)
+            {
+                foreach (var property in _loadedJObject.Properties())
+                    jobject[property.Name] = property.Value.DeepClone();
+            }
 
             Store(jobject);
             var settingsText = JsonUtil.SerializeToJson(jobject, true);

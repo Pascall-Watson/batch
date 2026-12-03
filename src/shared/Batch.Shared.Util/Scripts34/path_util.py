@@ -33,10 +33,48 @@ def GetBatchLocalFolderPath():
     return Path.Combine(GetLocalAppDataFolderPath(), "Pascall-Watson", "Batch")
 
 
+def GetMachineConfigFilePath():
+    envConfig = Environment.GetEnvironmentVariable("PW_BATCH_CONFIG")
+    if not str.IsNullOrWhiteSpace(envConfig):
+        return Environment.ExpandEnvironmentVariables(envConfig.Trim())
+    return Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "Pascall-Watson",
+        "Batch",
+        "config.json",
+    )
+
+
+def _GetMachineConfigString(propertyName):
+    configPath = GetMachineConfigFilePath()
+    if not File.Exists(configPath):
+        return None
+    try:
+        import json_util
+        from Newtonsoft.Json.Linq import JObject, JToken, JTokenType, JValue
+        text = File.ReadAllText(configPath, System.Text.Encoding.UTF8)
+        jobject = json_util.DeserializeToJObject(text)
+        if not isinstance(jobject, JObject):
+            return None
+        token = JObject.GetValue(jobject, propertyName, StringComparison.OrdinalIgnoreCase)
+        if isinstance(token, JValue) and JToken.Type.GetValue(token) == JTokenType.String:
+            rawValue = json_util.GetValueFromJValue(token)
+            if not str.IsNullOrWhiteSpace(rawValue):
+                return Environment.ExpandEnvironmentVariables(rawValue.Trim())
+    except Exception:
+        return None
+    return None
+
+
 def GetBatchLogsFolderPath():
     envLogDir = Environment.GetEnvironmentVariable("PW_BATCH_LOG_DIR")
     if not str.IsNullOrWhiteSpace(envLogDir):
         return Environment.ExpandEnvironmentVariables(envLogDir.Trim())
+    configuredLogDir = _GetMachineConfigString("logDir")
+    if configuredLogDir is None:
+        configuredLogDir = _GetMachineConfigString("logsFolderPath")
+    if not str.IsNullOrWhiteSpace(configuredLogDir):
+        return configuredLogDir
     return Path.Combine(GetBatchLocalFolderPath(), "Logs")
 
 

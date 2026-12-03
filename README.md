@@ -114,7 +114,9 @@ The per-machine MSI installs the GUI/CLI and `manifest.json` to `C:\Program File
 For silent IT deployment:
 
 ```powershell
-msiexec /i Pascall-Watson-Batch-<version>.msi /qn /l*v "C:\ProgramData\Pascall-Watson\Batch\Logs\batch-install-<yyyyMMdd-HHmmss>.log"
+$logDir = "C:\ProgramData\Pascall-Watson\Batch\Logs"
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+msiexec /i Pascall-Watson-Batch-<version>.msi /qn /l*v "$logDir\batch-install-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
 ```
 
 The original BVN `v1.12.1` installer remains available from the upstream project for comparison or legacy installation testing:
