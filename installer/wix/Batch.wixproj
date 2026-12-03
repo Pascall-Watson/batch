@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Batch.wixproj
+  WiX v4 SDK-style project for the per-machine Pascall-Watson Batch x64 MSI.
+
+  IMPORTANT GUIDs - committed once, NEVER regenerated:
+    ComponentGuidGenerationSeed : {6E4A7D19-2B8F-4A51-9C03-8E5D1A2B7F4C}
+    UpgradeCode (in Batch.wxs)  : {A7C3E942-5D18-4F6B-8A2E-91B4C6D8E305}
+
+  Build:
+    dotnet build installer/wix/Batch.wixproj -c Release
+    dotnet build installer/wix/Batch.wixproj -c Release -p:InstallerVersion=2.4.0.0 -p:BuildId=gha-123456789
+
+  ICE validation is suppressed on CI (GitHub Actions sets CI=true) and runs in full
+  on local developer builds.
+-->
+<Project Sdk="WixToolset.Sdk/4.0.6">
+
+  <PropertyGroup>
+    <Platform>x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <SuppressValidation Condition="'$(CI)' == 'true'">true</SuppressValidation>
+
+    <!-- Stable seed distinct from forge/axis MSIs. Commit once, never change. -->
+    <ComponentGuidGenerationSeed>{6E4A7D19-2B8F-4A51-9C03-8E5D1A2B7F4C}</ComponentGuidGenerationSeed>
+
+    <!-- ICE61 fires when AllowSameVersionUpgrades=yes.
+         ICE60 can fire on harvested non-versioned language-neutral payload assets. -->
+    <SuppressIces>ICE61;ICE60</SuppressIces>
+
+    <!-- HEAT5151 is emitted when Heat probes native/non-.NET files as assemblies. -->
+    <HarvestDirectorySuppressSpecificWarnings>5151</HarvestDirectorySuppressSpecificWarnings>
+
+    <!-- InstallerVersion must be a four-part Windows Installer version. -->
+    <InstallerVersion Condition="'$(InstallerVersion)' == ''">2.3.3.0</InstallerVersion>
+    <BuildId Condition="'$(BuildId)' == ''">local</BuildId>
+    <PayloadConfiguration Condition="'$(PayloadConfiguration)' == ''">$(Configuration)</PayloadConfiguration>
+    <OutputName>Pascall-Watson-Batch-$(InstallerVersion)</OutputName>
+
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))</RepoRoot>
+    <AppPayloadDir>$(RepoRoot)\src\apps\Batch.App.Gui\bin\x64\$(PayloadConfiguration)</AppPayloadDir>
+    <AddIn2024Dir>$(RepoRoot)\src\addins\Batch.AddIn.2024\bin\x64\$(PayloadConfiguration)</AddIn2024Dir>
+    <AddIn2025Dir>$(RepoRoot)\src\addins\Batch.AddIn.2025\bin\x64\$(PayloadConfiguration)</AddIn2025Dir>
+    <AddIn2026Dir>$(RepoRoot)\src\addins\Batch.AddIn.2026\bin\x64\$(PayloadConfiguration)</AddIn2026Dir>
+    <AddIn2027Dir>$(RepoRoot)\src\addins\Batch.AddIn.2027\bin\x64\$(PayloadConfiguration)</AddIn2027Dir>
+    <ManifestJsonPath>$(MSBuildProjectDirectory)\obj\$(Platform)\$(Configuration)\manifest.json</ManifestJsonPath>
+
+    <DefineConstants>$(DefineConstants);InstallerVersion=$(InstallerVersion);BuildId=$(BuildId);RepoRoot=$(RepoRoot);AppPayloadDir=$(AppPayloadDir);AddIn2024Dir=$(AddIn2024Dir);AddIn2025Dir=$(AddIn2025Dir);AddIn2026Dir=$(AddIn2026Dir);AddIn2027Dir=$(AddIn2027Dir);ManifestJsonPath=$(ManifestJsonPath)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Heat" Version="4.0.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Each HarvestDirectory uses a distinct PreprocessorVariable so shared
+         filenames (e.g. Batch.Shared.Util.dll, IronPython.dll) always bind to
+         their own target framework/engine payload rather than colliding. -->
+    <HarvestDirectory Include="$(AppPayloadDir)">
+      <DirectoryRefId>INSTALLFOLDER</DirectoryRefId>
+      <ComponentGroupName>BatchAppPayloadFiles</ComponentGroupName>
+      <PreprocessorVariable>var.AppPayloadDir</PreprocessorVariable>
+      <SuppressRootDirectory>true</SuppressRootDirectory>
+    </HarvestDirectory>
+    <HarvestDirectory Include="$(AddIn2024Dir)">
+      <DirectoryRefId>AddIn2024PayloadDir</DirectoryRefId>
+      <ComponentGroupName>AddIn2024PayloadFiles</ComponentGroupName>
+      <PreprocessorVariable>var.AddIn2024Dir</PreprocessorVariable>
+      <SuppressRootDirectory>true</SuppressRootDirectory>
+    </HarvestDirectory>
+    <HarvestDirectory Include="$(AddIn2025Dir)">
+      <DirectoryRefId>AddIn2025PayloadDir</DirectoryRefId>
+      <ComponentGroupName>AddIn2025PayloadFiles</ComponentGroupName>
+      <PreprocessorVariable>var.AddIn2025Dir</PreprocessorVariable>
+      <SuppressRootDirectory>true</SuppressRootDirectory>
+    </HarvestDirectory>
+    <HarvestDirectory Include="$(AddIn2026Dir)">
+      <DirectoryRefId>AddIn2026PayloadDir</DirectoryRefId>
+      <ComponentGroupName>AddIn2026PayloadFiles</ComponentGroupName>
+      <PreprocessorVariable>var.AddIn2026Dir</PreprocessorVariable>
+      <SuppressRootDirectory>true</SuppressRootDirectory>
+    </HarvestDirectory>
+    <HarvestDirectory Include="$(AddIn2027Dir)">
+      <DirectoryRefId>AddIn2027PayloadDir</DirectoryRefId>
+      <ComponentGroupName>AddIn2027PayloadFiles</ComponentGroupName>
+      <PreprocessorVariable>var.AddIn2027Dir</PreprocessorVariable>
+      <SuppressRootDirectory>true</SuppressRootDirectory>
+    </HarvestDirectory>
+  </ItemGroup>
+
+  <!-- Pre-package Python payload & Scripts27/Scripts34 parity validation,
+       plus canonical manifest.json generation (schemaVersion 1.0). -->
+  <Target Name="ValidatePythonPayload" BeforeTargets="BeforeBuild;HarvestDirectory;CoreCompile">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)\scripts\Test-PythonPayload.ps1&quot; -Configuration $(PayloadConfiguration) -Platform x64 -RepositoryRoot &quot;$(RepoRoot)&quot;" />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\New-BatchManifest.ps1&quot; -OutputPath &quot;$(ManifestJsonPath)&quot; -Version &quot;$(InstallerVersion)&quot; -BuildId &quot;$(BuildId)&quot;" />
+  </Target>
+
+</Project>

@@ -78,8 +78,6 @@ public static class BatchRvt
     // Apps/Revit 2024–2026 use Scripts27; Revit 2027 uses Scripts34.
     private const string SCRIPTS_FOLDER_NAME = Batch.Shared.ScriptHost.ScriptUtil.ScriptsFolderName;
 
-    private const string SCRIPT_DATA_FOLDER_NAME = "BatchRvt";
-
     private const string MONITOR_SCRIPT_FILE_NAME = "batch_rvt.py";
     private const string BATCHRVT_EXECUTABLE_FILENAME = "BatchRvt.exe";
     private const string BATCHRVT_CLI_EXECUTABLE_FILENAME = "Batch.App.Cli.exe";
@@ -225,17 +223,35 @@ public static class BatchRvt
 
     public static string GetDataFolderPath()
     {
-        return Path.Combine(PathUtil.GetLocalAppDataFolderPath(), SCRIPT_DATA_FOLDER_NAME);
+        return PathUtil.GetBatchIpcFolderPath();
+    }
+
+    public static string GetLogsFolderPath()
+    {
+        return PathUtil.GetBatchLogsFolderPath();
     }
 
     public static string GetBatchRvtFolderPath()
+    {
+        var envHome = PathUtil.GetNonEmptyEnvVar(PathUtil.EnvBatchHome);
+        if (!string.IsNullOrWhiteSpace(envHome))
+            return envHome;
+
+        return GetExecutingAssemblyFolderPath();
+    }
+
+    private static string GetExecutingAssemblyFolderPath()
     {
         return Path.GetDirectoryName(new Uri(Assembly.GetExecutingAssembly().CodeBase).LocalPath);
     }
 
     public static string GetBatchRvtScriptsFolderPath()
     {
-        return Path.Combine(GetBatchRvtFolderPath(), SCRIPTS_FOLDER_NAME);
+        var homeScriptsFolderPath = Path.Combine(GetBatchRvtFolderPath(), SCRIPTS_FOLDER_NAME);
+        if (Directory.Exists(homeScriptsFolderPath))
+            return homeScriptsFolderPath;
+
+        return Path.Combine(GetExecutingAssemblyFolderPath(), SCRIPTS_FOLDER_NAME);
     }
 
     public static bool IsBatchRvtAddinInstalled(RevitVersion.SupportedRevitVersion revitVersion)

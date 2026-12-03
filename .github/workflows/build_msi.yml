@@ -42,27 +42,25 @@ jobs:
           $tag = "${{ github.event.release.tag_name }}"
           $normalizedTag = $tag -replace '^v', ''
           $versionNumber = $normalizedTag -replace '-beta$', ''
-          $outputBaseFilename = "Pascall-Watson-RevitBatchProcessor-$versionNumber-Setup"
-          $assetFilename = "$outputBaseFilename.exe"
+          $buildId = "gha-${{ github.run_id }}"
+          $assetFilename = "Pascall-Watson-Batch-$versionNumber.msi"
 
           echo "Version number from tag is $tag"
           echo "Normalized tag is $normalizedTag"
           echo "Version number is $versionNumber"
+          echo "Build ID is $buildId"
           echo "Release asset filename is $assetFilename"
 
           echo "version=$versionNumber" >> $env:GITHUB_OUTPUT
-          echo "output_base_filename=$outputBaseFilename" >> $env:GITHUB_OUTPUT
+          echo "build_id=$buildId" >> $env:GITHUB_OUTPUT
           echo "asset_filename=$assetFilename" >> $env:GITHUB_OUTPUT
-          
-      - name: Update installer config
-        run: |
-          $content = Get-Content -Path installer/inno/RevitBatchProcessor.iss -Raw
-          echo "Input installer config is $content"
-          $content = $content -replace 'OutputBaseFilename=.*', 'OutputBaseFilename=${{steps.version_num_set.outputs.output_base_filename}}'
-          $content = $content -replace '#define AppVersion ".*"', '#define AppVersion "${{steps.version_num_set.outputs.version}}"'
 
-          echo "Updated installer config is $content"
-          Set-Content -Path installer/inno/RevitBatchProcessor.iss -Value $content
+      - name: Update default installer version - Batch.wixproj
+        run: |
+          $wixprojFile = "installer/wix/Batch.wixproj"
+          $content = Get-Content -Path $wixprojFile -Raw
+          $content = $content -replace "(<InstallerVersion Condition=""'\$\(InstallerVersion\)' == ''"">).*?(</InstallerVersion>)", "`${1}${{ steps.version_num_set.outputs.version }}`${2}"
+          Set-Content -Path $wixprojFile -Value $content -NoNewline
 
       - name: Update version number - GlobalAssemblyInfo.cs
         run: |
@@ -101,9 +99,10 @@ jobs:
               return $null
             }
 
-            # 1. Inno Setup script file
-            $issFile = "installer/inno/RevitBatchProcessor.iss"
-            if (-not (Test-Path -Path $issFile -PathType Leaf)) { $missing += "Missing file: $issFile" }
+            # 1. WiX v4 MSI project files
+            foreach ($wixFile in @("installer/wix/Batch.wixproj", "installer/wix/Batch.wxs", "installer/wix/New-BatchManifest.ps1")) {
+              if (-not (Test-Path -Path $wixFile -PathType Leaf)) { $missing += "Missing file: $wixFile" }
+            }
 
             # 2. GUI output directory
             $guiOut = "src/apps/Batch.App.Gui/bin/x64/Release"
@@ -125,11 +124,20 @@ jobs:
               exit 1
             }
 
-      - name: Create installer file
-        id: create_installer_file
-        uses: Minionguyjpro/Inno-Setup-Action@v1.2.7
-        with: 
-          path: installer/inno/RevitBatchProcessor.iss
+      - name: Build WiX v4 MSI
+        id: build_msi
+        shell: pwsh
+        run: |
+          dotnet build installer/wix/Batch.wixproj -c Release -p:InstallerVersion=${{ steps.version_num_set.outputs.version }} -p:BuildId=${{ steps.version_num_set.outputs.build_id }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $msiPath = "installer/wix/bin/x64/Release/${{ steps.version_num_set.outputs.asset_filename }}"
+          if (-not (Test-Path -Path $msiPath -PathType Leaf)) {
+            $msiPath = (Get-ChildItem -Path "installer/wix/bin" -Filter "${{ steps.version_num_set.outputs.asset_filename }}" -Recurse -File | Select-Object -First 1 -ExpandProperty FullName)
+          }
+          if (-not $msiPath -or -not (Test-Path -Path $msiPath -PathType Leaf)) {
+            throw "Expected MSI asset '${{ steps.version_num_set.outputs.asset_filename }}' was not produced."
+          }
+          echo "msi_path=$msiPath" >> $env:GITHUB_OUTPUT
           
       - name: Upload Release Asset
         id: upload-release-asset 
@@ -138,8 +146,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ github.event.release.upload_url }}
-          asset_path: installer\inno\Output\${{steps.version_num_set.outputs.asset_filename}}
-          asset_name: ${{steps.version_num_set.outputs.asset_filename}}
+          asset_path: ${{ steps.build_msi.outputs.msi_path }}
+          asset_name: ${{ steps.version_num_set.outputs.asset_filename }}
           asset_content_type: application/octet-stream
 
       - name: Update readme with new version
@@ -153,7 +161,7 @@ jobs:
         uses: peter-evans/create-pull-request@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "Update version to ${{github.event.release.tag_name}} in README and .iss file"
-          title: '[Actions] Update README and .iss file'
-          body: 'Update version in README'
+          commit-message: "Update version to ${{github.event.release.tag_name}} in README and Batch.wixproj"
+          title: '[Actions] Update README and Batch.wixproj'
+          body: 'Update version in README, GlobalAssemblyInfo.cs, and Batch.wixproj'
           branch: github-actions/update-readme 

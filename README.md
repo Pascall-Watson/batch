@@ -84,7 +84,7 @@ Revit API assemblies are restored from NuGet (`Nice3point.Revit.Api.RevitAPI` / 
 | Data input | `.txt`, `.xlsx` | Text files contain one model path per line; Excel files use the first column. |
 | Serialization | Newtonsoft.Json | Referenced from `third_party/References`; used for settings and data exchange. |
 | Testing | xUnit 2.x, FluentAssertions, Moq | `tests/Batch.Shared.Util.Tests` covers utility, settings, and CLI argument behavior. |
-| Installer | Inno Setup 5 or 6 | Installer scripts live in `installer/inno/`. |
+| Installer | WiX Toolset v4 (`WixToolset.Sdk`) | Per-machine x64 MSI project lives in `installer/wix/`. |
 
 ## Getting Started
 
@@ -97,7 +97,7 @@ Revit API assemblies are restored from NuGet (`Nice3point.Revit.Api.RevitAPI` / 
 - MSBuild and NuGet CLI, available from a Visual Studio Developer PowerShell or Command Prompt.
 - Dynamo for Revit, only if you want to run Dynamo task scripts. Dynamo versions are tied to specific Revit versions — install the Dynamo build that matches your target Revit version (see [Which Dynamo versions are supported for Revit](https://www.autodesk.com/support/technical/article/caas/sfdcarticles/sfdcarticles/Which-Dynamo-versions-are-supported-for-Revit.html)).
 - Microsoft Excel, only if you want to use `.xlsx` model lists.
-- Inno Setup 5 or 6, only if you want to build the Windows installer.
+- WiX Toolset v4 (`WixToolset.Sdk` NuGet package restored automatically by `dotnet build`), only if you want to build the Windows MSI installer.
 
 For Dynamo workflows, install exactly one Dynamo version per Revit version. Multiple Dynamo installs for the same Revit version can prevent Dynamo Revit modules from loading correctly.
 
@@ -109,7 +109,15 @@ Download the latest installer from this fork's [Releases](https://github.com/Pas
 Start-Process "https://github.com/Pascall-Watson/batch/releases"
 ```
 
-The installer deploys the GUI/CLI to `%LOCALAPPDATA%\RevitBatchProcessor` and the add-ins to `%APPDATA%\Autodesk\Revit\Addins\<year>`, and adds a **Revit Batch Processor (GUI)** shortcut to the Start menu.
+The per-machine MSI installs the GUI/CLI and `manifest.json` to `C:\Program Files\Pascall-Watson\Batch`, writes `HKLM\SOFTWARE\Pascall-Watson\Batch`, deploys Revit 2024-2026 add-ins to `C:\ProgramData\Autodesk\Revit\Addins\<year>` and Revit 2027 add-ins to `C:\Program Files\Autodesk\Revit\Addins\2027`, creates `C:\ProgramData\Pascall-Watson\Batch\Logs`, and adds a **Revit Batch Processor (GUI)** shortcut to the Start menu.
+
+For silent IT deployment:
+
+```powershell
+$logDir = "C:\ProgramData\Pascall-Watson\Batch\Logs"
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+msiexec /i Pascall-Watson-Batch-<version>.msi /qn /l*v "$logDir\batch-install-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
+```
 
 The original BVN `v1.12.1` installer remains available from the upstream project for comparison or legacy installation testing:
 
@@ -154,7 +162,7 @@ The standalone probe uses the actual engines and shared assemblies from each add
 
 IronPython ownership is centralized in `Batch.Shared.ScriptHost`: `net48` and `net8.0-windows` use IronPython 2.7.12 / DLR 1.3.1 with the embedded Python 2 standard library and `Scripts27`; `net10.0-windows` uses IronPython 3.4.2 / DLR 1.3.5 with the packaged loose standard library and `Scripts34`. The apps remain Python 2.7. Existing Python 2 task scripts are not converted.
 
-The installer wrapper, direct Inno compiler invocation, and release workflow validate the GUI and per-year add-in sources before packaging. Validation requires the corresponding Release x64 shared outputs, restored package assets and package cache; it rejects wrong engine/DLR binaries, wrong shared targets, missing/extra host modules, opposite-engine script folders and nested framework outputs. Rebuild the complete solution rather than combining files from different builds. Installer upgrades replace application-owned Python folders to avoid retaining old host modules; keep user task scripts outside those folders.
+The WiX MSI `BeforeBuild` target and release workflow validate the GUI and per-year add-in sources before packaging. Validation requires the corresponding Release x64 shared outputs, restored package assets and package cache; it rejects wrong engine/DLR binaries, wrong shared targets, missing/extra host modules, opposite-engine script folders, `Scripts27`/`Scripts34` parity drift and nested framework outputs. Rebuild the complete solution rather than combining files from different builds. MSI major upgrades cleanly replace application-owned binaries and Python folders; keep user task scripts outside those folders.
 
 Packages containing mismatched engines/scripts or the old .NET Framework fallback for Revit 2025/2026 should be replaced as a complete matching app/add-in installation, not repaired by copying a single DLL. A screenshot does not establish which package is installed: compare the actual CLI path, per-year add-in, shared libraries, engine/DLR versions and script files on the affected machines. See [investigation and validation notes](tests/Batch.ScriptHost.Compatibility/Investigation.md).
 
@@ -263,7 +271,7 @@ Dynamo tasks always use a separate Revit session for each Revit file, because Dy
 Export settings from the GUI, then call the CLI from Windows Task Scheduler or another automation tool:
 
 ```powershell
-$BatchCli = "$env:LOCALAPPDATA\RevitBatchProcessor\Batch.App.Cli.exe"
+$BatchCli = "$env:ProgramFiles\Pascall-Watson\Batch\Batch.App.Cli.exe"
 $Settings = "C:\BatchTasks\NightlyAudit\BatchRvt.Settings.json"
 $Logs     = "C:\BatchTasks\NightlyAudit\Logs"
 
@@ -328,7 +336,7 @@ More helpers (cloud model IDs, data-export folders, workset configuration, safe 
 .
 |-- .github/workflows/        # Release workflow and the README version-update script.
 |-- deployment/revit-addin/   # Add-in deploy/remove batch scripts used by builds.
-|-- installer/inno/           # Inno Setup script and compile batch files.
+|-- installer/wix/            # Per-machine WiX v4 MSI project (Batch.wixproj, Batch.wxs).
 |-- packages/                 # NuGet restore output for the legacy projects.
 |-- scripts/                  # msbuild.py helper and Remove-RevitBatchProcessor.ps1 cleanup tool.
 |-- src/
@@ -366,19 +374,37 @@ Most Revit integration behavior requires manual validation because it depends on
 
 ## Installer and Packaging
 
-The installer is built with Inno Setup from `installer/inno/RevitBatchProcessor.iss`:
+The per-machine x64 MSI installer is built with WiX Toolset v4 (`WixToolset.Sdk`) from `installer/wix/Batch.wixproj`:
 
 ```powershell
-.\installer\inno\compile_rbp_setup.bat
+dotnet build .\installer\wix\Batch.wixproj -c Release
 ```
 
-The installer:
+The `BeforeBuild` target automatically runs `scripts/Test-PythonPayload.ps1` and generates `manifest.json` (`"schemaVersion": "1.0"`).
 
-- installs the GUI and CLI to `%LOCALAPPDATA%\RevitBatchProcessor`,
-- deploys the add-in files and `.addin` manifests to `%APPDATA%\Autodesk\Revit\Addins\<year>` for 2024-2027,
+The MSI:
+
+- installs the GUI, CLI, `Scripts27`, and `manifest.json` to `C:\Program Files\Pascall-Watson\Batch`,
+- writes 64-bit discovery values (`InstallPath`, `Version`, `BuildId`) to `HKLM\SOFTWARE\Pascall-Watson\Batch`,
+- creates `C:\ProgramData\Pascall-Watson\Batch\Logs` (preserved on uninstall; IT-owned `config.json` is never modified or deleted),
+- deploys Revit 2024-2026 add-ins (`BatchRvtAddin<year>.addin` and `BatchRvt\`) to `C:\ProgramData\Autodesk\Revit\Addins\<year>` and Revit 2027 add-ins to `C:\Program Files\Autodesk\Revit\Addins\2027`,
 - creates a Start menu shortcut for the GUI.
 
-To remove every trace of RBP (install folder, add-ins, settings, logs, Start menu group, and the uninstall registry key), run the cleanup script:
+Runtime user paths follow the Pascall-Watson deployment baseline (honouring `PW_BATCH_HOME`, `PW_BATCH_CONFIG`, and `PW_BATCH_LOG_DIR`):
+
+- Roaming settings: `%APPDATA%\Pascall-Watson\Batch\settings.json` (auto-migrated on first run from legacy `BatchRvtGui.Settings.json`)
+- Logs: `%LOCALAPPDATA%\Pascall-Watson\Batch\Logs\BatchRvt_*.log` (30-day / 100-file retention)
+- Cache: `%LOCALAPPDATA%\Pascall-Watson\Batch\Cache\TemporaryProject.<year>.rvt`
+- IPC exchange: `%LOCALAPPDATA%\Pascall-Watson\Batch\IPC\`
+- Local Revit models: `%LOCALAPPDATA%\Pascall-Watson\Batch\Models\Revit<year>\` (overridable via `localModelsRoot` in `C:\ProgramData\Pascall-Watson\Batch\config.json`)
+
+When migrating machines from the legacy per-user installer to the per-machine MSI, run the user-context cleanup script (e.g. via Intune Proactive Remediation) to remove stale `%APPDATA%\Autodesk\Revit\Addins\<2024-2027>\BatchRvt*` add-ins and prevent duplicate add-in dialogs in Revit:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\Remove-RevitBatchProcessor.ps1 -UserProfileCleanup -WhatIf
+```
+
+To remove all legacy per-user traces manually:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\Remove-RevitBatchProcessor.ps1 -WhatIf
@@ -389,9 +415,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\Remove-RevitBatchProcessor.ps
 Releases are automated by the [`build_msi.yml`](.github/workflows/build_msi.yml) workflow, which triggers when a GitHub release is published:
 
 1. Normalizes the release tag into a version number.
-2. Stamps the version into `installer/inno/RevitBatchProcessor.iss` and `src/shared/Common/GlobalAssemblyInfo.cs`.
-3. Restores, builds the solution in Release x64, and runs the unit tests.
-4. Compiles the Inno Setup installer and uploads it as a release asset.
+2. Stamps the version into `installer/wix/Batch.wixproj` and `src/shared/Common/GlobalAssemblyInfo.cs`.
+3. Restores, builds the solution in Release x64, runs the unit tests, and runs the Python payload and script-host compatibility checks.
+4. Builds the WiX v4 MSI (`Pascall-Watson-Batch-<version>.msi`) via `dotnet build installer/wix/Batch.wixproj` and uploads it as a release asset.
 5. Runs [`update_readme.py`](.github/workflows/update_readme.py) to update the **Current release** version in this README. The script only rewrites the text between the `<!-- RBP-VERSION -->` marker pair and fails the workflow if that marker is missing or ambiguous — it never pattern-matches version numbers elsewhere in the file.
 6. Opens a pull request (`github-actions/update-readme` branch) with the version bumps for review.
 
@@ -469,7 +495,7 @@ This project is licensed under the [GNU General Public License v3.0](LICENSE.txt
 - BVN Architecture, original project sponsor and upstream repository owner.
 - Vincent Cadoret ([@vinnividivicci](https://github.com/vinnividivicci)), Ryan Schwartz ([@RyanSchw](https://github.com/RyanSchw)), Dimitar Venkov ([@dimven](https://github.com/dimven)), Nicklas Ostergaard ([@NicklasOestergaard](https://github.com/NicklasOestergaard)), Peter Smith ([@punderscoresmithuk](https://github.com/punderscoresmithuk)), and Maciej Wypych ([@maciejwypych](https://github.com/maciejwypych)) for code contributions and Revit-version upgrades.
 - Jan Christel ([@jchristel](https://github.com/jchristel)) for maintaining public [sample RBP Python scripts](https://github.com/jchristel/SampleCodeRevitBatchProcessor/).
-- The Autodesk Revit API, Dynamo, IronPython, xUnit, FluentAssertions, Moq, Newtonsoft.Json, and Inno Setup communities.
+- The Autodesk Revit API, Dynamo, IronPython, xUnit, FluentAssertions, Moq, Newtonsoft.Json, and WiX Toolset communities.
 - The Dynamo and Revit API forums for ongoing community support and troubleshooting knowledge.
 
 ## Support

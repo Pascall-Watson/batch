@@ -94,17 +94,6 @@ public static class RevitVersion
         return $"BatchRvtAddin{GetVersionNumber(supportedRevitVersion)}.addin";
     }
 
-    // Keep local working-folder mappings aligned with SupportedRevitVersion entries.
-    private static readonly Dictionary<SupportedRevitVersion, string> REVIT_LOCAL_FOLDER_PATHS =
-        new Dictionary<SupportedRevitVersion, string>()
-        {
-            { SupportedRevitVersion.Revit2024, @"C:\REVIT_LOCAL2024" },
-            { SupportedRevitVersion.Revit2025, @"C:\REVIT_LOCAL2025" },
-            { SupportedRevitVersion.Revit2026, @"C:\REVIT_LOCAL2026" },
-            { SupportedRevitVersion.Revit2027, @"C:\REVIT_LOCAL2027" },
-        };
-
-
     public static string GetRevitInstallPath(SupportedRevitVersion supportedRevitVersion)
     {
         var appPath = $@"SOFTWARE\Autodesk\Revit\{GetVersionNumber(supportedRevitVersion)}";
@@ -138,8 +127,17 @@ public static class RevitVersion
 
     public static string GetRevitLocalFolderPath(SupportedRevitVersion revitVersion)
     {
-        return REVIT_LOCAL_FOLDER_PATHS.ContainsKey(revitVersion) ?
-            REVIT_LOCAL_FOLDER_PATHS[revitVersion] : null;
+        if (!Enum.IsDefined(typeof(SupportedRevitVersion), revitVersion))
+            return null;
+
+        var versionNumber = GetVersionNumber(revitVersion);
+        if (string.IsNullOrWhiteSpace(versionNumber))
+            return null;
+
+        return Path.Combine(
+            PathUtil.GetBatchModelsRootFolderPath(),
+            "Revit" + versionNumber
+        );
     }
 
     public static string GetRevitLocalFilePath(SupportedRevitVersion revitVersion, string centralFilePath)

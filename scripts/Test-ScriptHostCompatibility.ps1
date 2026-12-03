@@ -17,6 +17,7 @@ if ($DesktopProbe) {
 }
 
 & (Join-Path $PSScriptRoot 'Test-PythonPayload.ps1') -Configuration $Configuration -RepositoryRoot $RepositoryRoot
+Write-Host 'Scripts27/Scripts34 parity and payload validation passed.'
 foreach ($year in 2024..2027) {
     $scripts = if ($year -eq 2027) { 'Scripts34' } else { 'Scripts27' }
     $handler = Get-Content (Join-Path $RepositoryRoot "src/addins/Batch.AddIn.$year/BatchRvtAddinApplication.cs") -Raw

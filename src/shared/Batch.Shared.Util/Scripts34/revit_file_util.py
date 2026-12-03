@@ -66,11 +66,7 @@ def CreateNewProjectFile(app, revitFilePath):
 
 def OpenAndActivateBatchRvtTemporaryDocument(uiApplication):
     application = uiApplication.Application
-    BATCHRVT_TEMPORARY_REVIT_FILE_PATH = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "BatchRvt",
-        "TemporaryProject." + application.VersionNumber + ".rvt",
-    )
+    BATCHRVT_TEMPORARY_REVIT_FILE_PATH = path_util.GetTemporaryProjectFilePath(application.VersionNumber)
     if not path_util.FileExists(BATCHRVT_TEMPORARY_REVIT_FILE_PATH):
         path_util.CreateDirectoryForFilePath(BATCHRVT_TEMPORARY_REVIT_FILE_PATH)
         newDoc = CreateNewProjectFile(application, BATCHRVT_TEMPORARY_REVIT_FILE_PATH)

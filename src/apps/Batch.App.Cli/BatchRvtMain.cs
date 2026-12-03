@@ -43,6 +43,21 @@ public class BatchRvtMain
         if (HasConsole()) InitConsole();
 
         var batchRvtFolderPath = GetExecutableFolderPath();
+        var cleanupResult = LegacyAddinCleanup.CleanupConflictingPerUserAddins(batchRvtFolderPath);
+        if (cleanupResult.CleanedAny)
+        {
+            Console.WriteLine(
+                "Removed {0} stale per-user BatchRvt add-in entry(ies) conflicting with the per-machine install.",
+                cleanupResult.RemovedPaths.Count);
+        }
+        if (cleanupResult.HasFailures)
+        {
+            Console.Error.WriteLine(
+                "WARNING: Could not remove stale per-user BatchRvt add-in entry(ies) (close Revit to avoid duplicate add-in dialogs):");
+            foreach (var failedPath in cleanupResult.FailedPaths)
+                Console.Error.WriteLine("  - " + failedPath);
+        }
+
         BatchRvt.ExecuteMonitorScript(batchRvtFolderPath);
     }
 

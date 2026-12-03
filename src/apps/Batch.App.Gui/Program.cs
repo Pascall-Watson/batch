@@ -37,6 +37,27 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
+        var cleanupResult = LegacyAddinCleanup.CleanupConflictingPerUserAddins(AppDomain.CurrentDomain.BaseDirectory);
+        if (cleanupResult.HasFailures)
+        {
+            var warningMessage = new StringBuilder();
+            warningMessage.AppendLine(
+                "WARNING: Stale per-user BatchRvt Revit add-in files were detected alongside the per-machine installation, but could not be removed automatically:");
+            warningMessage.AppendLine();
+            foreach (var failedPath in cleanupResult.FailedPaths)
+                warningMessage.AppendLine("  - " + failedPath);
+            warningMessage.AppendLine();
+            warningMessage.AppendLine(
+                "Close any running Autodesk Revit instances and restart Revit Batch Processor to prevent duplicate add-in dialogs.");
+
+            MessageBox.Show(
+                warningMessage.ToString(),
+                "Revit Batch Processor",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+        }
+
         if (!RevitVersion.GetInstalledRevitVersions().Any())
         {
             var errorMessage = new StringBuilder();

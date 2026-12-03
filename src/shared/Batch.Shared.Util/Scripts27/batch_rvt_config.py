@@ -149,7 +149,7 @@ def ParseSessionIdAndStartTime(sessionId):
     return sessionId, sessionStartTime
 
 def InitializeLogging(logFolderPath, sessionStartTime):
-    logFolderPath = logFolderPath if not str.IsNullOrWhiteSpace(logFolderPath) else BatchRvt.GetDataFolderPath()
+    logFolderPath = logFolderPath if not str.IsNullOrWhiteSpace(logFolderPath) else logging_util.GetDefaultLogFolderPath()
     path_util.CreateDirectory(logFolderPath)
     logName = LOG_NAME + "_" + snapshot_data_util.GetSnapshotFolderName(sessionStartTime.ToLocalTime())
     logging_util.InitializeLogging(logName, logFolderPath)
